@@ -107,9 +107,9 @@ export class GitHubClient {
     const all: T[] = [];
 
     while (url !== null) {
-      const { data, headers } = await this.request<T[]>(url);
-      all.push(...data);
-      url = parseLinkHeader(headers.get('link') ?? '').next ?? null;
+      const result: { data: T[]; headers: Headers } = await this.request<T[]>(url);
+      all.push(...result.data);
+      url = parseLinkHeader(result.headers.get('link') ?? '').next ?? null;
     }
 
     return all;
@@ -158,9 +158,10 @@ export class GitHubClient {
     let nextUrl: string | null = `${API_BASE}/search/issues?q=${query}&per_page=100`;
 
     while (nextUrl !== null) {
-      const { data, headers } = await this.request<SearchIssuesResponse>(nextUrl);
-      allItems.push(...data.items);
-      nextUrl = parseLinkHeader(headers.get('link') ?? '').next ?? null;
+      const result: { data: SearchIssuesResponse; headers: Headers } =
+        await this.request<SearchIssuesResponse>(nextUrl);
+      allItems.push(...result.data.items);
+      nextUrl = parseLinkHeader(result.headers.get('link') ?? '').next ?? null;
     }
 
     const data: PendingReview[] = allItems.map((item) => {

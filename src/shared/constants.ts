@@ -1,10 +1,6 @@
 // ─── GitHub OAuth (Device Flow) ──────────────────────────────────────────────
 
-// This is a public identifier, not a secret. Device flow does not use a
-// client_secret — the flow is designed for clients that cannot keep a secret.
-// Register your app at https://github.com/settings/developers (OAuth Apps).
-// Leave "Authorization callback URL" blank; device flow doesn't use it.
-export const GITHUB_CLIENT_ID = 'YOUR_GITHUB_OAUTH_APP_CLIENT_ID'; // TODO: replace before publishing
+export const GITHUB_CLIENT_ID = 'Ov23liPgL9EkpXpfJzzd'; 
 
 export const GITHUB_DEVICE_CODE_URL = 'https://github.com/login/device/code';
 export const GITHUB_TOKEN_URL = 'https://github.com/login/oauth/access_token';

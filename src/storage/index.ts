@@ -24,6 +24,13 @@ export interface StorageSchema {
     resetAt: number;
     warnedAt: number;
   } | null;
+  // Persisted during the OAuth device flow so the popup can restore the
+  // "enter this code" screen if it gets closed and reopened mid-flow.
+  oauthPending: {
+    userCode: string;
+    verificationUri: string;
+    expiresAt: number; // ms timestamp — Date.now() + expires_in * 1000
+  } | null;
 }
 
 // ─── Defaults ────────────────────────────────────────────────────────────────
@@ -42,6 +49,7 @@ const DEFAULTS: StorageSchema = {
   templates: [],
   cachedReviews: null,
   rateLimitWarning: null,
+  oauthPending: null,
 };
 
 // ─── Typed accessors ─────────────────────────────────────────────────────────
