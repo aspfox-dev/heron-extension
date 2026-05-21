@@ -12,7 +12,6 @@ import {
   MSG,
   OAUTH_MIN_POLL_INTERVAL_S,
   OAUTH_POLL_TIMEOUT_MS,
-  type CancelOAuthMsg,
   type ExtensionMessage,
   type FetchPRFilesMsg,
   type OAuthErrorPayload,
@@ -90,6 +89,28 @@ interface AccessTokenResponse {
 /** Tracks the in-flight OAuth poll so CANCEL_OAUTH can stop it. */
 let oauthAbortController: AbortController | null = null;
 
+/**
+ * MV3 service workers are killed after ~30 s of inactivity. During the OAuth
+ * polling loop our only async work is sleeping + fetch, but Chrome doesn't
+ * always count those. A periodic no-op storage read keeps the SW registered
+ * as active so it isn't evicted mid-poll.
+ */
+let oauthKeepAliveTimer: ReturnType<typeof setInterval> | null = null;
+
+function startKeepAlive(): void {
+  if (oauthKeepAliveTimer !== null) return;
+  oauthKeepAliveTimer = setInterval(() => {
+    // Storage access is cheap and reliably resets Chrome's idle timer
+    chrome.storage.local.get('githubToken', () => {});
+  }, 20_000);
+}
+
+function stopKeepAlive(): void {
+  if (oauthKeepAliveTimer === null) return;
+  clearInterval(oauthKeepAliveTimer);
+  oauthKeepAliveTimer = null;
+}
+
 async function startOAuthFlow(): Promise<void> {
   // Cancel any existing flow first
   oauthAbortController?.abort();
@@ -121,26 +142,39 @@ async function startOAuthFlow(): Promise<void> {
 
   const { device_code, user_code, verification_uri, expires_in, interval } = deviceResponse;
 
-  // Step 2: Tell the popup the code to display
+  // Step 2: Persist the pending code BEFORE opening the GitHub tab.
+  // Opening a new tab causes Chrome to close the popup, wiping all React
+  // state. Writing to storage first means the popup can restore the
+  // "enter this code" screen when it's reopened.
+  await storage.set('oauthPending', {
+    userCode: user_code,
+    verificationUri: verification_uri,
+    expiresAt: Date.now() + expires_in * 1000,
+  });
+  await storage.set('githubToken', null); // clear any stale token
+
+  // Tell the popup to update if it's still open
   const userCodePayload: OAuthUserCodePayload = {
     userCode: user_code,
     verificationUri: verification_uri,
     expiresIn: expires_in,
   };
   chrome.runtime.sendMessage({ type: MSG.OAUTH_USER_CODE, payload: userCodePayload }).catch(() => {
-    // Popup may not be open yet; the popup reads this from storage as fallback
+    // Popup is closed — it will read oauthPending from storage on next open
   });
-  await storage.set('githubToken', null); // clear stale token while flow is in progress
 
-  // Step 3: Open the device activation page
+  // Step 3: Open the device activation page (this closes the popup)
   const tab = await chrome.tabs.create({ url: GITHUB_DEVICE_ACTIVATE_URL });
 
   // Step 4: Poll for the access token
+  startKeepAlive();
   let pollIntervalS = Math.max(interval, OAUTH_MIN_POLL_INTERVAL_S);
   const deadline = Date.now() + OAUTH_POLL_TIMEOUT_MS;
 
   const cleanup = (): void => {
     oauthAbortController = null;
+    stopKeepAlive();
+    storage.set('oauthPending', null).catch(() => {});
     if (tab.id !== undefined) {
       chrome.tabs.remove(tab.id).catch(() => {
         // Tab may already be closed
@@ -263,6 +297,7 @@ chrome.runtime.onMessage.addListener(
       case MSG.CANCEL_OAUTH: {
         oauthAbortController?.abort();
         oauthAbortController = null;
+        storage.set('oauthPending', null).catch(() => {});
         sendResponse({ ok: true });
         return false;
       }

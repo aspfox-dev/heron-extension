@@ -25,7 +25,7 @@ export function App(): JSX.Element {
 
   useEffect(() => {
     chrome.storage.local.get(
-      ['githubToken', 'githubUsername', 'githubAvatarUrl', 'cachedReviews'],
+      ['githubToken', 'githubUsername', 'githubAvatarUrl', 'cachedReviews', 'oauthPending'],
       (result: Record<string, unknown>) => {
         if (chrome.runtime.lastError !== undefined) {
           setAuth({ kind: 'error', message: 'Failed to read storage.' });
@@ -36,16 +36,23 @@ export function App(): JSX.Element {
         const username = result['githubUsername'] as string | null | undefined;
         const avatarUrl = result['githubAvatarUrl'] as string | null | undefined;
         const cached = result['cachedReviews'] as { data: PendingReview[] } | null | undefined;
+        const pending = result['oauthPending'] as
+          | { userCode: string; verificationUri: string; expiresAt: number }
+          | null
+          | undefined;
 
         if (token !== null && token !== undefined && username !== null && username !== undefined) {
+          // Already authenticated
+          setAuth({ kind: 'authenticated', username, avatarUrl: avatarUrl ?? '' });
+          if (cached?.data !== undefined) setReviews(cached.data);
+        } else if (pending !== null && pending !== undefined && pending.expiresAt > Date.now()) {
+          // OAuth flow is in progress — the popup was closed when the GitHub
+          // tab opened. Restore the code screen so the user can see it.
           setAuth({
-            kind: 'authenticated',
-            username,
-            avatarUrl: avatarUrl ?? '',
+            kind: 'awaiting_user_code',
+            userCode: pending.userCode,
+            verificationUri: pending.verificationUri,
           });
-          if (cached?.data !== undefined) {
-            setReviews(cached.data);
-          }
         } else {
           setAuth({ kind: 'unauthenticated' });
         }
@@ -78,7 +85,6 @@ export function App(): JSX.Element {
           break;
         }
         case MSG.REVIEWS_UPDATED: {
-          // Refresh reviews from storage when background signals an update
           chrome.storage.local.get('cachedReviews', (result: Record<string, unknown>) => {
             const cached = result['cachedReviews'] as { data: PendingReview[] } | null | undefined;
             if (cached?.data !== undefined) setReviews(cached.data);
@@ -90,6 +96,37 @@ export function App(): JSX.Element {
     chrome.runtime.onMessage.addListener(listener);
     return () => chrome.runtime.onMessage.removeListener(listener);
   }, []);
+
+  // ── Storage watcher: transition out of code-screen without a message ───────
+  // chrome.runtime.sendMessage from background to popup is unreliable when the
+  // popup is closed and reopened. Watch storage directly: when githubToken
+  // appears the background succeeded regardless of whether the message arrived.
+
+  useEffect(() => {
+    if (auth.kind !== 'awaiting_user_code') return;
+
+    const onChanged = (changes: Record<string, chrome.storage.StorageChange>): void => {
+      const newToken = changes['githubToken']?.newValue as string | null | undefined;
+      if (newToken == null) return;
+
+      // Token just landed in storage — fetch the rest and transition
+      chrome.storage.local.get(
+        ['githubUsername', 'githubAvatarUrl'],
+        (result: Record<string, unknown>) => {
+          const username = result['githubUsername'] as string | null | undefined;
+          if (username == null) return;
+          setAuth({
+            kind: 'authenticated',
+            username,
+            avatarUrl: (result['githubAvatarUrl'] as string | undefined) ?? '',
+          });
+        },
+      );
+    };
+
+    chrome.storage.local.onChanged.addListener(onChanged);
+    return () => chrome.storage.local.onChanged.removeListener(onChanged);
+  }, [auth.kind]);
 
   // ── Action handlers ────────────────────────────────────────────────────────
 
@@ -237,19 +274,36 @@ function Header({ username, avatarUrl, isRefreshing, onRefresh, onSignOut }: Hea
           >
             <RefreshIcon spinning={isRefreshing === true} />
           </button>
-          <button
-            title={`Signed in as ${username}`}
-            onClick={onSignOut}
-            className="flex items-center gap-1 text-xs text-gh-text-muted hover:text-gh-text transition-colors"
-          >
+          <div className="flex items-center gap-1 text-xs text-gh-text-muted">
             {avatarUrl !== undefined && avatarUrl.length > 0 && (
               <img src={avatarUrl} width={18} height={18} alt={username} className="rounded-full" />
             )}
             <span className="max-w-[80px] truncate">{username}</span>
+          </div>
+          <button
+            title="Sign out"
+            onClick={onSignOut}
+            className="text-gh-text-muted hover:text-gh-danger transition-colors p-1 rounded"
+          >
+            <SignOutIcon />
           </button>
         </div>
       ) : null}
     </div>
+  );
+}
+
+function SignOutIcon(): JSX.Element {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      fill="currentColor"
+    >
+      {/* Arrow pointing right out of a door */}
+      <path d="M2 2.75C2 1.784 2.784 1 3.75 1h4.5a.75.75 0 0 1 0 1.5h-4.5a.25.25 0 0 0-.25.25v10.5c0 .138.112.25.25.25h4.5a.75.75 0 0 1 0 1.5h-4.5A1.75 1.75 0 0 1 2 13.25Zm9.44 4.47-1.97-1.97a.749.749 0 0 0-1.06 0 .749.749 0 0 0 0 1.06l.72.72H6.75a.75.75 0 0 0 0 1.5h3.38l-.72.72a.749.749 0 0 0 0 1.06.749.749 0 0 0 1.06 0l1.97-1.97a.749.749 0 0 0 0-1.06Z" />
+    </svg>
   );
 }
 
