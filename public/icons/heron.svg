@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <!-- Heron — stylised letter H in a rounded square, GitHub-dark background -->
+  <rect width="128" height="128" rx="24" fill="#1a7fe8"/>
+  <!-- Left leg of H -->
+  <rect x="28" y="28" width="20" height="72" rx="4" fill="white"/>
+  <!-- Right leg of H -->
+  <rect x="80" y="28" width="20" height="72" rx="4" fill="white"/>
+  <!-- Crossbar of H -->
+  <rect x="28" y="54" width="72" height="20" rx="4" fill="white"/>
+</svg>

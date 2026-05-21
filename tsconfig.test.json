@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["vitest/globals", "chrome"]
+  },
+  "include": ["src/__tests__/**/*.ts"]
+}
